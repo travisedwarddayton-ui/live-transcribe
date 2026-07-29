@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Launch the Live Transcribe GUI.
+#
+# System python3 on purpose: the GUI needs PyGObject, which is a system
+# package, and nothing else. The recorder and the lakehouse graph run in their
+# own venvs, spawned as subprocesses.
+set -euo pipefail
+PROJECT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+exec /usr/bin/python3 "$PROJECT/gui/app.py" "$@"
