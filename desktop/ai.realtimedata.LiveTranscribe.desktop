@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name=Live Transcribe
+GenericName=Call transcription
+Comment=Transcribe a call while it happens, then summarise it into the lakehouse
+Exec=/mnt/projects/dev/live-transcribe/bin/live-transcribe
+Icon=ai.realtimedata.LiveTranscribe
+Terminal=false
+# One main category only: AudioVideo plus Office made it show up twice in the
+# app grid.
+Categories=AudioVideo;Audio;Recorder;
+Keywords=transcribe;transcript;meeting;call;whisper;audio;minutes;
+StartupNotify=true
+StartupWMClass=ai.realtimedata.LiveTranscribe
+X-GNOME-UsesNotifications=true

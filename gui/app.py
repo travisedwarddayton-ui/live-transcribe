@@ -562,4 +562,9 @@ class App(Adw.Application):
 
 if __name__ == "__main__":
     SESSIONS.mkdir(parents=True, exist_ok=True)
+    # Without this the X11 WM_CLASS is "python3", so the shell cannot match the
+    # running window to the .desktop file and the dock shows a generic icon
+    # next to a second, unlabelled entry.
+    GLib.set_prgname(APP_ID)
+    Gtk.Window.set_default_icon_name(APP_ID)
     App().run(None)
