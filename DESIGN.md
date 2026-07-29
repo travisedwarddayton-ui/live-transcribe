@@ -60,10 +60,27 @@ whisper sidecar documents: the 4090 is full with Qwen resident, and evicting the
 chat model to hear a meeting is self-defeating. Measured on this box:
 RTF 0.08 (small) / 0.21 (distil-large-v3), so CPU keeps up with both streams.
 
-**Language is pinned, not detected.** On the first live run, auto-detect turned
+**Language is forced, not detected.** On the first live run, auto-detect turned
 English speech into fluent French and German nonsense — Whisper's detector is
-unreliable on two-second utterances. `--language` defaults to `en`; pass
-`--model small --language ""` for a genuinely multilingual call.
+unreliable on two-second utterances. So the GUI's Language control forces a
+language, and each choice carries the model that transcribes it best. Measured
+on this box, CPU int8, on synthesised Spanish and French plus real English:
+
+| choice | model | RTF | note |
+|---|---|---|---|
+| English | `distil-large-v3` | 0.21 | English only, the default |
+| Spanish | `large-v3` | 0.32 | verified end to end through the live tap |
+| French | `large-v3` | 0.34 | verified end to end through the live tap |
+| Auto-detect | `large-v3` | ~0.32 | detection is a vote, see below |
+| Fast | `small` | 0.07 | garbled French: "Je voudrais faire le point" came back as "Je vous prefere le poids" |
+
+Everything stays well ahead of real time on two simultaneous streams, so the
+list is ordered by accuracy, not speed.
+
+Auto-detect does not trust a single utterance. Each speaker's detected language
+is a vote; once one wins three times at 70% or better it is pinned and every
+later utterance from that speaker is decoded with it. That is what stops one
+misdetected two-second reply from turning a paragraph into French.
 
 ## Session on disk
 

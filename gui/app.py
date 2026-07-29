@@ -37,9 +37,23 @@ WHISPER_PY = "/mnt/projects/dev/whisper-env/bin/python"
 LAKEHOUSE_PY = "/mnt/projects/Deathstar-Lakehouse/.venv/bin/python"
 SESSIONS = Path(os.path.expanduser("~/live-transcribe/sessions"))
 
-MODELS = [
-    ("distil-large-v3", "en", "distil-large-v3 · English"),
-    ("small", "", "small · multilingual"),
+# Forcing the language is the default because Whisper's detector is unreliable
+# on short utterances. Each choice carries the model that transcribes it best,
+# with the real-time factor measured on this box (CPU, int8):
+#
+#   distil-large-v3  English only, RTF 0.21
+#   large-v3         multilingual, RTF 0.30-0.34 on English, Spanish and French
+#   small            multilingual, RTF 0.07, but it garbled French in testing
+#                    ("Je voudrais faire le point" -> "Je vous prefere le poids")
+#
+# Every option stays comfortably ahead of real time on two live streams, so the
+# list is ordered by accuracy rather than speed.
+LANGUAGES = [
+    ("English", "en", "distil-large-v3", "forced · fastest, English only"),
+    ("Spanish", "es", "large-v3", "forced · large-v3"),
+    ("French", "fr", "large-v3", "forced · large-v3"),
+    ("Auto-detect", "", "large-v3", "votes per speaker, pins after 3 utterances"),
+    ("Fast (any language)", "", "small", "small · least accurate, lowest load"),
 ]
 
 
@@ -218,9 +232,11 @@ class Window(Adw.ApplicationWindow):
         devices = Adw.PreferencesGroup(margin_start=8, margin_end=8, margin_bottom=8)
         self.far_row = Adw.ComboRow(title="Far end", subtitle="monitored, never re-routed")
         self.near_row = Adw.ComboRow(title="Microphone")
-        self.model_row = Adw.ComboRow(title="Model")
-        self.model_row.set_model(Gtk.StringList.new([m[2] for m in MODELS]))
-        for r in (self.far_row, self.near_row, self.model_row):
+        self.language_row = Adw.ComboRow(title="Language")
+        self.language_row.set_model(Gtk.StringList.new([l[0] for l in LANGUAGES]))
+        self.language_row.set_subtitle(LANGUAGES[0][3])
+        self.language_row.connect("notify::selected", self._on_language_changed)
+        for r in (self.far_row, self.near_row, self.language_row):
             devices.add(r)
         box.append(devices)
 
@@ -392,6 +408,15 @@ class Window(Adw.ApplicationWindow):
             return "auto"
         return items[idx]["name"]
 
+    def _language_choice(self) -> tuple:
+        idx = self.language_row.get_selected()
+        if idx == Gtk.INVALID_LIST_POSITION or idx >= len(LANGUAGES):
+            idx = 0
+        return LANGUAGES[idx]
+
+    def _on_language_changed(self, *_a) -> None:
+        self.language_row.set_subtitle(self._language_choice()[3])
+
     def _on_record_clicked(self, _btn) -> None:
         if self.recorder.running:
             self.record_btn.set_sensitive(False)
@@ -402,8 +427,7 @@ class Window(Adw.ApplicationWindow):
         sink = self._selected_device(self.far_row, getattr(self, "_sinks", []))
         near = self._selected_device(self.near_row, getattr(self, "_sources", []))
         far = f"{sink}.monitor" if sink != "auto" else "auto"
-        midx = self.model_row.get_selected()
-        model, language, _ = MODELS[midx if midx != Gtk.INVALID_LIST_POSITION else 0]
+        _, language, model, _ = self._language_choice()
 
         self._t0 = GLib.get_monotonic_time() / 1e6
         self.recorder.start(far, near, model, language, "")
@@ -411,7 +435,7 @@ class Window(Adw.ApplicationWindow):
             icon_name="media-playback-stop-symbolic", label="Stop"))
         self.record_btn.remove_css_class("suggested-action")
         self.record_btn.add_css_class("destructive-action")
-        self.status_label.set_text("Loading the model…")
+        self.status_label.set_text(f"Loading {model} for {self._language_choice()[0]}…")
 
     def _on_session_started(self, session_dir: Path) -> None:
         self._live_dir = session_dir

@@ -333,14 +333,23 @@ def transcriber(out_q: "queue.Queue", session: Session, model_name: str,
         f"loaded in {time.time() - t0:.2f}s")
     print("[live-transcribe] ready", file=sys.stderr, flush=True)
 
+    # Only used when no language was forced. Whisper's detector is unreliable
+    # on two-second utterances -- on the first live run it rendered English
+    # speech as fluent French -- so detection is treated as a vote rather than
+    # an answer. Once one language clearly wins for a speaker it is pinned, and
+    # every later utterance from them is decoded with it.
+    votes: dict[str, dict[str, int]] = {}
+    locked: dict[str, str] = {}
+
     while not (stop.is_set() and out_q.empty()):
         try:
             label, ts, audio = out_q.get(timeout=0.5)
         except queue.Empty:
             continue
+        use_lang = language or locked.get(label)
         try:
             segments, info = model.transcribe(
-                audio, language=language, beam_size=1, vad_filter=True,
+                audio, language=use_lang, beam_size=1, vad_filter=True,
                 condition_on_previous_text=False,
             )
             text = " ".join(s.text.strip() for s in segments).strip()
@@ -349,7 +358,18 @@ def transcriber(out_q: "queue.Queue", session: Session, model_name: str,
             continue
         if not text:
             continue
-        lang = language or (getattr(info, "language", "") or "")
+
+        lang = use_lang or (getattr(info, "language", "") or "")
+        if not use_lang and lang:
+            v = votes.setdefault(label, {})
+            v[lang] = v.get(lang, 0) + 1
+            total = sum(v.values())
+            top, count = max(v.items(), key=lambda kv: kv[1])
+            if count >= 3 and count / total >= 0.7:
+                locked[label] = top
+                session.meta.setdefault("language_locked", {})[label] = top
+                log(f"{label}: language locked to {top} ({count}/{total})")
+
         print(session.add(label, ts, text, lang), flush=True)
 
 

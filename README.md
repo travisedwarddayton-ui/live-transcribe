@@ -15,6 +15,9 @@ Launch **Live Transcribe** from the GNOME app grid, or:
 /mnt/projects/dev/live-transcribe/bin/live-transcribe
 ```
 
+- **Language** forces what the transcriber expects to hear: English (default),
+  Spanish, French, Auto-detect, or Fast. Each option picks the model that
+  handles it best; see [DESIGN.md](DESIGN.md) for the measured cost of each.
 - **Record** starts capturing the far end (the chosen sink's monitor) and your
   microphone. The transcript appears live as it is spoken.
 - **Stop** closes the session.
@@ -41,9 +44,13 @@ session.json       metadata, summary, lakehouse status
 # record (auto-picks the default sink monitor + default source)
 /mnt/projects/dev/whisper-env/bin/python recorder/live_transcribe.py
 
-# a call that is not in English
+# a Spanish or French call
 /mnt/projects/dev/whisper-env/bin/python recorder/live_transcribe.py \
-    --model small --language ""
+    --model large-v3 --language es        # or fr, de, it, pt, ...
+
+# let it work the language out, voting per speaker
+/mnt/projects/dev/whisper-env/bin/python recorder/live_transcribe.py \
+    --model large-v3 --language ""
 
 # summarise and file a session
 /mnt/projects/Deathstar-Lakehouse/.venv/bin/python graph/summarize_graph.py \
@@ -83,9 +90,10 @@ tools/import_flatfile.py      import the pre-GUI flat transcript
 - **Two speakers, not diarised.** `you` is your microphone; `them` is every
   other voice mixed together. Telling apart three people on the far end would
   need diarisation, which is not here.
-- **English by default.** The language is pinned because Whisper's detector is
-  unreliable on short utterances; it turned English into fluent French on the
-  first live run. Switch the model to `small` in the GUI for a multilingual call.
+- **One language per session.** The Language control forces a single language
+  for the whole recording. A call that genuinely switches between Spanish and
+  English mid-sentence needs Auto-detect, which pins per speaker and so handles
+  "they speak French, you speak English" but not one person alternating.
 - **The embedder is heavy.** Qwen3-Embedding-8B on CPU takes minutes and ~16 GB.
   It is that model because the rest of the Bartholdi table uses it, and mixing
   embedders inside one table silently breaks semantic search.
