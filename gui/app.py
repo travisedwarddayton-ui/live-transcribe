@@ -188,6 +188,7 @@ class Window(Adw.ApplicationWindow):
         self._tail_offset = 0
         self._live_dir: Path | None = None
         self._t0 = 0.0
+        self._pulse = 0
 
         self.recorder = Recorder(self._on_session_started, self._on_ready,
                                  self._on_recorder_exit)
@@ -462,8 +463,11 @@ class Window(Adw.ApplicationWindow):
         self.refresh_sessions()
         if rc not in (0, -15, 143):
             self.toast(f"Recorder exited with {rc}")
+            if live:
+                self._autofile(live)   # the transcript is still on disk, still file it
         elif live:
-            self.toast("Session saved")
+            self.toast("Session saved, filing")
+            self._autofile(live)
         self._set_status()
 
     def _tick(self) -> bool:
@@ -485,21 +489,27 @@ class Window(Adw.ApplicationWindow):
             self.title_widget.set_subtitle(f"live · {human_secs(elapsed)}")
         return True
 
-    # -- summarise -------------------------------------------------------
+    # -- filing ----------------------------------------------------------
+    #
+    # A recording is only half saved when the transcript hits the disk. The
+    # other half is the lakehouse row, and leaving that behind a second click
+    # means a session that looks complete in the UI is invisible to every
+    # query. So stopping the recorder does both: files on disk, row in
+    # Bartholdi.conversations. The button remains, for retries.
 
-    def _on_summarize_clicked(self, _btn) -> None:
-        meta = self.selected
-        if not meta or meta["id"] in self.busy:
+    def _start_filing(self, session_dir: str, sid: str, auto: bool = False) -> None:
+        """Summarise a finished session and write its row. Safe to call twice."""
+        if sid in self.busy:
             return
-        self.busy.add(meta["id"])
+        self.busy.add(sid)
         self.summarize_btn.set_sensitive(False)
         self.progress.set_visible(True)
-        self.progress.set_text("Claude Code is reading the transcript…")
+        self.progress.set_text("Filing to the lakehouse…" if auto
+                               else "Claude Code is reading the transcript…")
         self.progress.set_show_text(True)
+        if self._pulse:
+            GLib.source_remove(self._pulse)
         self._pulse = GLib.timeout_add(120, lambda: (self.progress.pulse(), True)[1])
-
-        session_dir = meta["dir"]
-        sid = meta["id"]
 
         def work():
             try:
@@ -516,9 +526,29 @@ class Window(Adw.ApplicationWindow):
             GLib.idle_add(self._on_summarized, sid, out)
         threading.Thread(target=work, daemon=True).start()
 
+    def _on_summarize_clicked(self, _btn) -> None:
+        if self.selected:
+            self._start_filing(self.selected["dir"], self.selected["id"])
+
+    def _autofile(self, session_dir: Path) -> None:
+        """Called when the recorder stops. Files the session without a click."""
+        try:
+            meta = json.loads((session_dir / "session.json").read_text())
+        except (OSError, json.JSONDecodeError) as exc:
+            self.toast(f"On disk, but session.json is unreadable: {exc}")
+            return
+        if (meta.get("lakehouse") or {}).get("ok"):
+            return                                   # already filed
+        if not meta.get("lines"):
+            self.toast("On disk. Nothing transcribed, so nothing to file")
+            return
+        self._start_filing(str(session_dir), meta["id"], auto=True)
+
     def _on_summarized(self, sid: str, out: dict) -> None:
         self.busy.discard(sid)
-        GLib.source_remove(self._pulse)
+        if self._pulse:
+            GLib.source_remove(self._pulse)
+            self._pulse = 0
         self.progress.set_visible(False)
         self.refresh_sessions()
         if out.get("ok"):
