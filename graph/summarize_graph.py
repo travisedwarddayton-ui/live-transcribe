@@ -227,6 +227,14 @@ def _row(state: State) -> dict:
         "segments": json.dumps(state.get("utterances", [])),
         "notes": notes,
         "vector": state["vector"],
+        # Bookkeeping columns added to `conversations` by the Bartholdi mail
+        # poll (Deathstar-Lakehouse/etl/bartholdi_mail_graph.py). This row is
+        # embedded inline above, so it is never pending. The sha is left empty:
+        # nothing re-embeds meeting rows, and an empty value reads as "unknown"
+        # rather than claiming a hash we did not compute.
+        "embed_state": "embedded",
+        "embed_text_sha": "",
+        "embed_device": "cpu",
     }
 
 
